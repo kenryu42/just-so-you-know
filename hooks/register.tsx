@@ -118,6 +118,8 @@ async function openInBrowser($: EngineInterface, path: string) {
 
 async function updateFindings($: EngineInterface, change: (findings: Finding[]) => Finding[]) {
   await $.store.set("findings", change(findingsOf(await $.store.get("findings"))).slice(-FINDINGS_MAX))
+  // A store write draws nothing again by itself, so the open panel's counts and report would go stale.
+  await $.ui.invalidate("ui.render")
 }
 
 // A user side agent runs in every repo, a project one in one repo; its on/off has the same reach.
@@ -442,7 +444,8 @@ export const register: Register = on => {
     const openReport = async () => {
       const path = `${dir}/report.html`
       const sessionId = await $.session.id()
-      await $.fs.write(path, reportHtml(findings.filter(finding => finding.sessionId === sessionId), Date.now()))
+      const current = findingsOf(await $.store.get("findings"))
+      await $.fs.write(path, reportHtml(current.filter(finding => finding.sessionId === sessionId), Date.now()))
       const isOpened = await openInBrowser($, path)
       $.ui.toast(isOpened ? `Opened the report: file://${path}` : `Wrote the report: file://${path}`)
     }

@@ -478,6 +478,49 @@ test("the panel's report button writes a page with this session's notes alone an
   await ui.unmount()
 })
 
+test("a note shared while the panel is open shows in its count and in the report", async ($, on) => {
+  const { disk, findings } = world(on, { run: () => ({ exitCode: 0 }) })
+  await $.session.start({ cwd: "/work/shop", surface: "terminal", isInteractive: true })
+  const ui = await $.ui.mount(PANE)
+  expect((await ui.find({ type: "Button", key: "agent:understanding" }))?.text).toMatch(/0 notes/)
+
+  await step($, "t1", 6)
+  await eventually($, () => findings().length === 1)
+
+  expect((await ui.find({ type: "Button", key: "agent:understanding" }))?.text).toMatch(/1 note ·/)
+  await ui.press({ key: "report" })
+  expect(disk.get("/Users/someone/.claude/just-so-you-know/report.html") ?? "").toContain(LINE)
+  await ui.unmount()
+})
+
+test("a note judged while the panel is open shows its verdict in the count and the report", async ($, on) => {
+  const { disk, findings } = world(on, {
+    run: () => ({ exitCode: 0 }),
+    entries: {
+      findings: [{ id: "a", sessionId: "s1", project: "shop", turnId: "t1", step: 6, sharedAt: 1, agent: "understanding", tag: "Heads up", line: LINE, promptsSurvived: 0, messageCount: 0 }],
+    },
+  })
+  on("session.messages", () => ({
+    value: [{ role: "assistant", text: "Good catch. I'll add the locale to the cache key.", toolUses: [] }],
+  }))
+  on("model.complete", () => ({
+    value: { isAnswered: true, text: "verdict: helped\nevidence: It added the locale to the cache key.", usage: USAGE },
+  }))
+  await $.session.start({ cwd: "/work/shop", surface: "terminal", isInteractive: true })
+  const ui = await $.ui.mount(PANE)
+  expect((await ui.find({ type: "Button", key: "agent:understanding" }))?.text).toMatch(/0 helped/)
+
+  await $.turn.complete({ answer: "done", durationMs: 1, isAborted: false, turnId: "t1", reason: "answer" })
+  await eventually($, () => findings()[0]?.verdict !== undefined)
+
+  expect((await ui.find({ type: "Button", key: "agent:understanding" }))?.text).toMatch(/1 helped/)
+  await ui.press({ key: "report" })
+  const page = disk.get("/Users/someone/.claude/just-so-you-know/report.html") ?? ""
+  expect(page).toContain("It added the locale to the cache key.")
+  expect(page).not.toContain('<span class="pill" data-state="pending">')
+  await ui.unmount()
+})
+
 test("on the phone, where the panel draws no fields, it still lists the side agents and the interval", async ($, on) => {
   world(on)
   const ui = await $.ui.mount({ ...PANE, surface: "mobile" })
